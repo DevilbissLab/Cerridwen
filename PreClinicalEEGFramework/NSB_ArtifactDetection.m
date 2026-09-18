@@ -58,6 +58,7 @@ status = false;
 Signal = Signal(:);
 Artifacts = [];
 options = LIMS.PreClinicalFramework.ArtifactDetection;
+options.saveplot = true;
 switch nargin
     case 1
         %use default parameters
@@ -326,20 +327,6 @@ switch upper(options.algorithm)
                 SpectralArtifactIndex = false(size(Signal));
             end
 
-            
-            % if strcmpi(options.algorithm,'FULL +SPECTRAL')
-            %     %placeholder for later
-            %         [F,T,P,validBins] = SSM_Spectrogram(EEG.Data,...
-            %         options.Scoring.FFTEpoch*EEG.Hz,...
-            %         options.Scoring.WinOffset*EEG.Hz,...
-            %         EEG.Hz,...
-            %         options.Scoring.HzDiv);
-            % 
-            %         % remove secondary artifact in spectral domain
-            %         SpectralNorm = sum(P(:,find(F == 61):end),2,'omitnan');
-            %         P(SpectralNorm > mean(SpectralNorm)+std(SpectralNorm)*options.ArtifactDetection.full.STDMultiplier,:) = NaN;
-            % end
-
             %% Join Artifact indicies and create Struct
             Artifacts = ExtremeSignalIDX | FlatSignalIDX | dvArtifactIndex | EMGArtifactIndex | SpectralArtifactIndex;
             
@@ -403,276 +390,6 @@ if options.rm2Zero
         ArtifactEnds(SignDiff) = []; %remove crossed IDX's
         Artifacts(ArtifactEnds - counter) = true;
     end
-    
-%     for curArtifact = 1:length(ArtifactEnds)
-%         Next0Cross = find(crossIDX(ArtifactEnds(curArtifact):end),1,'first') + ArtifactEnds(curArtifact) -1;
-%         Artifacts(ArtifactEnds(curArtifact):Next0Cross) = true; %extend the artifact forward time
-%     end
-%     for curArtifact = 1:length(ArtifactStarts)
-%         Next0Cross = ArtifactStarts(curArtifact) - find(crossIDX(ArtifactStarts(curArtifact):-1:1),1,'first') +1;
-%         Artifacts(Next0Cross:ArtifactStarts(curArtifact)) = true; %extend the artifact
-%     end
-end
-
-%report on artifact detection
-percentArtifact = nnz(Artifacts)/length(Artifacts)*100;
-errorstr = ['Information: NSB_ArtifactDetection >> ',num2str(percentArtifact), '% of file marked as artifact'];
-if ~isempty(options.logfile)
-    NSBlog(options.logfile,errorstr);
-else
-    errordlg(errorstr,'NSB_ArtifactDetection');
-end
-
-%% Plot Artifacts
-
-if options.plot
-    disp(['Info: NSB_ArtifactDetection - Generating Artifact Plot...']);
-    ArtHeight = -DCThresh/2;
-    ts = (1:length(Signal))/options.SampleRate; %seconds  
-
-% new plot version
-if length(Signal) > 10000
-        reduceSample = true;
-    else
-        reduceSample = false;
-    end
-    h_fig = figure;hold on;
-    if reduceSample
-        ts = ts(1:10:end);
-        Signal = Signal(1:10:end);
-        h_plot = plot(ts, Signal);
-        if ts(end) < 60*60  %1 hour
-            set(get(h_fig,'CurrentAxes'),'XTick',1:60:ts(end));
-            set(get(h_fig,'CurrentAxes'),'XTickLabel',0:1:(length(Signal)/(60*options.SampleRate/10)));
-            xlabel('Minutes');
-        else
-            set(get(h_fig,'CurrentAxes'),'XTick',1:60*60:ts(end));
-            set(get(h_fig,'CurrentAxes'),'XTickLabel',0:1:(length(Signal)/(60*60*options.SampleRate/10)));
-            xlabel('Hours');
-        end
-    else
-        h_plot = plot(ts, Signal); 
-        if ts(end) < 60*60  %1 hour
-            set(get(h_fig,'CurrentAxes'),'XTick',1:60:ts(end));
-            set(get(h_fig,'CurrentAxes'),'XTickLabel',0:1:(length(Signal)/(60*options.SampleRate)));
-            xlabel('Minutes');
-        else
-            set(get(h_fig,'CurrentAxes'),'XTick',1:60*60:ts(end));
-            set(get(h_fig,'CurrentAxes'),'XTickLabel',0:1:(length(Signal)/(60*60*options.SampleRate)));
-            xlabel('Hours');
-        end
-    end
-    title(options.plotTitle,'FontWeight','bold','Interpreter', 'none');
-    ylabel('Signal');
-    set(get(h_fig,'CurrentAxes'),'XMinorTick','on')
-    try
-    if sign(DCThresh) == -1
-        set(get(h_fig,'CurrentAxes'),'YLim',[DCThresh*1.5,-DCThresh*1.5]);
-    else
-        set(get(h_fig,'CurrentAxes'),'YLim',[-DCThresh*1.5,DCThresh*1.5]);
-    end
-    catch mee
-        disp(mee);
-    end
-    
-    %plot(Artifacts,':r');
-    if strcmpi(options.algorithm,'full')
-        if reduceSample
-        plot(ts, ExtremeSignalIDX(1:10:end)*ArtHeight,':c');
-        plot(ts, dvArtifactIndex(1:10:end)*ArtHeight,':g');
-        plot(ts, FlatSignalIDX(1:10:end)*ArtHeight,':m');
-        plot(ts, EMGArtifactIndex(1:10:end)*ArtHeight,':r');
-        plot(ts, Artifacts(1:10:end)*DCThresh/2,'y');
-        line([1,ts(end)],DCThresh * ones(2,1),'Color','k');
-        line([1,ts(end)],-DCThresh * ones(2,1),'Color','k');
-        
-        else
-        plot(ts, ExtremeSignalIDX*ArtHeight,':c');
-        plot(ts, dvArtifactIndex*ArtHeight,':g');
-        plot(ts, FlatSignalIDX*ArtHeight,':m');
-        plot(ts, EMGArtifactIndex*ArtHeight,':r');
-        plot(ts, Artifacts*DCThresh/2,'y');
-        line([1,ts(end)],DCThresh * ones(2,1),'Color','k');
-        line([1,ts(end)],-DCThresh * ones(2,1),'Color','k');
-        end
-        legend('Signal','ExtremeArtifact','dvArifact','dropoutArtifact','EMGartifact','Artifacts','Threshold');
-    elseif strcmpi(options.algorithm,'full -EMG')
-        if reduceSample
-        plot(ts,ExtremeSignalIDX(1:10:end)*ArtHeight,':c');
-        plot(ts,dvArtifactIndex(1:10:end)*ArtHeight,':g');
-        plot(ts,FlatSignalIDX(1:10:end)*ArtHeight,':m');
-        plot(ts, Artifacts(1:10:end)*DCThresh/2,'y');
-        line([1,ts(end)],DCThresh * ones(2,1),'Color','k');
-        line([1,ts(end)],-DCThresh * ones(2,1),'Color','k');
-        else
-        plot(ExtremeSignalIDX*ArtHeight,':c');
-        plot(dvArtifactIndex*ArtHeight,':g');
-        plot(FlatSignalIDX*ArtHeight,':m');
-        plot(ts, Artifacts*DCThresh/2,'y');
-        line([1,ts(end)],DCThresh * ones(2,1),'Color','k');
-        line([1,ts(end)],-DCThresh * ones(2,1),'Color','k');
-        
-        end
-        legend('Signal','ExtremeArtifact','dvArifact','dropoutArtifact','Artifacts','Threshold');
-    elseif strcmpi(options.algorithm,'FULL +Spectral')
-        if reduceSample
-        plot(ts,ExtremeSignalIDX(1:10:end)*ArtHeight,':c');
-        plot(ts,dvArtifactIndex(1:10:end)*ArtHeight,':g');
-        plot(ts,FlatSignalIDX(1:10:end)*ArtHeight,':m');
-        plot(ts, SpectralArtifactIndex(1:10:end)*ArtHeight,':r');
-        plot(ts, Artifacts(1:10:end)*DCThresh/2,'y');
-        line([1,ts(end)],DCThresh * ones(2,1),'Color','k');
-        line([1,ts(end)],-DCThresh * ones(2,1),'Color','k');
-        else
-        plot(ExtremeSignalIDX*ArtHeight,':c');
-        plot(dvArtifactIndex*ArtHeight,':g');
-        plot(FlatSignalIDX*ArtHeight,':m');
-        plot(ts, SpectralArtifactIndex*ArtHeight,':r');
-        plot(ts, Artifacts*DCThresh/2,'y');
-        line([1,ts(end)],DCThresh * ones(2,1),'Color','k');
-        line([1,ts(end)],-DCThresh * ones(2,1),'Color','k');
-        
-        end
-        legend('Signal','ExtremeArtifact','dvArifact','dropoutArtifact','SpectralArtifact','Artifacts','Threshold');
-    elseif strcmpi(options.algorithm,'rms')
-        if reduceSample  
-            plot(ts, Artifacts(1:10:end)*DCThresh/2,'y');
-            line([1,ts(end)],rms*options.RMSMultiplier * ones(2,1),'Color','k');
-            line([1,ts(end)],-rms*options.RMSMultiplier * ones(2,1),'Color','k');      
-        else
-        plot(ts, Artifacts*DCThresh/2,'y');
-        line([1,ts(end)],rms*options.RMSMultiplier * ones(2,1),'Color','k');
-        line([1,ts(end)],-rms*options.RMSMultiplier * ones(2,1),'Color','k');
-        
-        end
-        legend('Signal','Artifacts','RMSthreshold');
-    else
-        if reduceSample
-        plot(ts, Artifacts(1:10:end)*DCThresh/2,'y');
-        line([1,ts(end)],options.DCvalue * ones(2,1),'Color','k');
-        line([1,ts(end)],-options.DCvalue * ones(2,1),'Color','k');
-        else
-        plot(ts, Artifacts*DCThresh/2,'y');
-        line([1,ts(end)],options.DCvalue * ones(2,1),'Color','k');
-        line([1,ts(end)],-options.DCvalue * ones(2,1),'Color','k');
-        end
-        legend('Signal','Artifacts','DC value');
-    end
-%%
-%     if length(Signal) > 10000
-%         reduceSample = true;
-%     else
-%         reduceSample = false;
-%     end
-%     h_fig = figure;hold on;
-%     if reduceSample
-%         ts = ts(1:10:end);
-%         Signal = Signal(1:10:end);
-%         h_plot = plot(ts, (Signal/(max(Signal)*2))+1/2); %scales between [0:1]
-%         if ts(end) < 60*60  %1 hour
-%             set(get(h_fig,'CurrentAxes'),'XTick',1:60:ts(end));
-%             set(get(h_fig,'CurrentAxes'),'XTickLabel',0:1:(length(Signal)/(60*options.SampleRate/10)));
-%             xlabel('Minutes');
-%         else
-%             set(get(h_fig,'CurrentAxes'),'XTick',1:60*60:ts(end));
-%             set(get(h_fig,'CurrentAxes'),'XTickLabel',0:1:(length(Signal)/(60*60*options.SampleRate/10)));
-%             xlabel('Hours');
-%         end
-%     else
-%         h_plot = plot(ts, (Signal/(max(Signal)*2))+1/2); %scales between [0:1]
-%         if ts(end) < 60*60  %1 hour
-%             set(get(h_fig,'CurrentAxes'),'XTick',1:60:ts(end));
-%             set(get(h_fig,'CurrentAxes'),'XTickLabel',0:1:(length(Signal)/(60*options.SampleRate)));
-%             xlabel('Minutes');
-%         else
-%             set(get(h_fig,'CurrentAxes'),'XTick',1:60*60:ts(end));
-%             set(get(h_fig,'CurrentAxes'),'XTickLabel',0:1:(length(Signal)/(60*60*options.SampleRate)));
-%             xlabel('Hours');
-%         end
-%     end
-%     title(options.plotTitle,'FontWeight','bold','Interpreter', 'none');
-%     ylabel('Normalized Signal');
-%     set(get(h_fig,'CurrentAxes'),'XMinorTick','on')
-%     
-%     %plot(Artifacts,':r');
-%     if strcmpi(options.algorithm,'full')
-%         if reduceSample
-%         plot(ts, ExtremeSignalIDX(1:10:end)*ArtHeight,':c');
-%         plot(ts, dvArtifactIndex(1:10:end)*ArtHeight,':g');
-%         plot(ts, FlatSignalIDX(1:10:end)*ArtHeight,':m');
-%         plot(ts, EMGArtifactIndex(1:10:end)*ArtHeight,':r');
-%         line([1,ts(end)],(DCThresh/(max(Signal)*2)+1/2) * ones(2,1),'Color','k');
-%         line([1,ts(end)],(-DCThresh/(max(Signal)*2)+1/2) * ones(2,1),'Color','k');
-%         %plot((DCThresh/(max(Signal)*2)+1/2) * ones(length(Signal),1),'k');
-%         %plot((-DCThresh/(max(Signal)*2)+1/2)* ones(length(Signal),1),'k');
-%         else
-%         plot(ts, ExtremeSignalIDX*ArtHeight,':c');
-%         plot(ts, dvArtifactIndex*ArtHeight,':g');
-%         plot(ts, FlatSignalIDX*ArtHeight,':m');
-%         plot(ts, EMGArtifactIndex*ArtHeight,':r');
-%         line([1,ts(end)],(DCThresh/(max(Signal)*2)+1/2) * ones(2,1),'Color','k');
-%         line([1,ts(end)],(-DCThresh/(max(Signal)*2)+1/2) * ones(2,1),'Color','k');
-%         end
-%         legend('Signal','ExtremeArtifact','dvArifact','dropoutArtifact','EMGartifact');
-%     elseif strcmpi(options.algorithm,'full -EMG')
-%         if reduceSample
-%         plot(ts,ExtremeSignalIDX(1:10:end)*ArtHeight,':c');
-%         plot(ts,dvArtifactIndex(1:10:end)*ArtHeight,':g');
-%         plot(ts,FlatSignalIDX(1:10:end)*ArtHeight,':m');
-%         %plot(EMGArtifactIndex(1:10:end),':r');
-%         line([1,ts(end)],(DCThresh/(max(Signal)*2)+1/2) * ones(2,1),'Color','k');
-%         line([1,ts(end)],(-DCThresh/(max(Signal)*2)+1/2) * ones(2,1),'Color','k');
-%         %plot((DCThresh/(max(Signal)*2)+1/2) * ones(length(Signal),1),'k');
-%         %plot((-DCThresh/(max(Signal)*2)+1/2)* ones(length(Signal),1),'k');
-%         else
-%         plot(ExtremeSignalIDX*ArtHeight,':c');
-%         plot(dvArtifactIndex*ArtHeight,':g');
-%         plot(FlatSignalIDX*ArtHeight,':m');
-%         %plot(EMGArtifactIndex,':r');
-%         plot((DCThresh/(max(Signal)*2)+1/2) * ones(length(Signal),1),'k');
-%         plot((-DCThresh/(max(Signal)*2)+1/2)* ones(length(Signal),1),'k');
-%         end
-%         legend('Signal','ExtremeArtifact','dvArifact','dropoutArtifact','EMGartifact');
-%         
-%     elseif strcmpi(options.algorithm,'rms')
-%         if reduceSample
-%         plot(ts,Artifacts(1:10:end)*ArtHeight,':r');  
-%         plot(ts,repmat((rms*options.RMSMultiplier)/(max(Signal)*2)+1/2,1,length(Signal)),':g');
-%         plot(ts,repmat((-rms*options.RMSMultiplier)/(max(Signal)*2)+1/2,1,length(Signal)),':g');
-%         else
-%         plot(Artifacts*ArtHeight,':r');
-%         plot(repmat((rms*options.RMSMultiplier)/(max(Signal)*2)+1/2,1,length(Signal)),':g');
-%         plot(repmat((-rms*options.RMSMultiplier)/(max(Signal)*2)+1/2,1,length(Signal)),':g');
-%         end
-%         legend('Signal','RMSthreshold','Artifacts');
-%     else
-%         if reduceSample
-%         plot(ts,Artifacts(1:10:end)*ArtHeight,':r'); 
-%         plot(ts,repmat(options.DCvalue/(max(Signal)*2)+1/2,1,length(Signal)),':g');
-%         plot(ts,repmat(-options.DCvalue/(max(Signal)*2)+1/2,1,length(Signal)),':g');  
-%         else
-%         plot(Artifacts*ArtHeight,':r');
-%         plot(repmat(options.DCvalue/(max(Signal)*2)+1/2,1,length(Signal)),':g');
-%         plot(repmat(-options.DCvalue/(max(Signal)*2)+1/2,1,length(Signal)),':g');
-%         end
-%         legend('Signal','Artifacts', 'DC value');
-%     end
-    if ~isempty(options.logfile)
-        [logpath, trash1, trash2] = fileparts(options.logfile);
-    else
-        logpath = cd;
-    end    
-    disp(['Info: NSB_ArtifactDetection - Saving Artifact Plot...']);
-
-% Better naming
-[~,filename,~] = fileparts(options.plotTitle{1});
-filename = ['ArtifactFig_',filename,'_',options.plotTitle{2},'_',num2str(now)];
-
-%Debugging    
-%hgsave(h_fig, fullfile(logpath,[filename,'.fig']), '-v7.3');
-
-print(h_fig,'-dpdf', fullfile(logpath,[filename,'.pdf']) );
-close(h_fig);
 end
 
 % Artifacts is a logical array.  Now we have to have it become a Start-Stop array.
@@ -760,7 +477,170 @@ if options.IndexedOutput
         ArtifactStruct.intEnds = ((ArtifactStruct.intEnds -1) / options.SampleRate);
         
         Artifacts = ArtifactStruct;
+
+%% Plot Artifacts
+if options.plot
+    disp(['Info: NSB_ArtifactDetection - Generating Artifact Plot...']);
+    ArtHeight = -DCThresh/2;
+    ts = (1:length(Signal))/options.SampleRate; %seconds
+    Artifact_IDX = NSB_interval2IDX(Artifacts,SignalLength,options.SampleRate);
+
+% new plot version
+if length(Signal) > 10000
+        reduceSample = true;
+    else
+        reduceSample = false;
+    end
+    h_fig = figure;hold on;
+    if reduceSample
+        ts = ts(1:10:end);
+        Signal = Signal(1:10:end);
+        h_plot = plot(ts, Signal);
+        if ts(end) < 60*60  %1 hour
+            set(get(h_fig,'CurrentAxes'),'XTick',1:60:ts(end));
+            set(get(h_fig,'CurrentAxes'),'XTickLabel',0:1:(length(Signal)/(60*options.SampleRate/10)));
+            xlabel('Minutes');
+        else
+            set(get(h_fig,'CurrentAxes'),'XTick',1:60*60:ts(end));
+            set(get(h_fig,'CurrentAxes'),'XTickLabel',0:1:(length(Signal)/(60*60*options.SampleRate/10)));
+            xlabel('Hours');
+        end
+    else
+        h_plot = plot(ts, Signal); 
+        if ts(end) < 60*60  %1 hour
+            set(get(h_fig,'CurrentAxes'),'XTick',1:60:ts(end));
+            set(get(h_fig,'CurrentAxes'),'XTickLabel',0:1:(length(Signal)/(60*options.SampleRate)));
+            xlabel('Minutes');
+        else
+            set(get(h_fig,'CurrentAxes'),'XTick',1:60*60:ts(end));
+            set(get(h_fig,'CurrentAxes'),'XTickLabel',0:1:(length(Signal)/(60*60*options.SampleRate)));
+            xlabel('Hours');
+        end
+    end
+    title(options.plotTitle,'FontWeight','bold','Interpreter', 'none');
+    ylabel('Signal');
+    set(get(h_fig,'CurrentAxes'),'XMinorTick','on')
+    try
+    if sign(DCThresh) == -1
+        set(get(h_fig,'CurrentAxes'),'YLim',[DCThresh*1.5,-DCThresh*1.5]);
+    else
+        set(get(h_fig,'CurrentAxes'),'YLim',[-DCThresh*1.5,DCThresh*1.5]);
+    end
+    catch mee
+        disp(mee);
+    end
+    
+    %plot(Artifacts,':r');
+    if strcmpi(options.algorithm,'full')
+        if reduceSample
+        plot(ts, ExtremeSignalIDX(1:10:end)*ArtHeight,':c');
+        plot(ts, dvArtifactIndex(1:10:end)*ArtHeight,':g');
+        plot(ts, FlatSignalIDX(1:10:end)*ArtHeight,':m');
+        plot(ts, EMGArtifactIndex(1:10:end)*ArtHeight,':r');
+        plot(ts, Artifact_IDX(1:10:end)*DCThresh/2,'y');
+        line([1,ts(end)],DCThresh * ones(2,1),'Color','k');
+        line([1,ts(end)],-DCThresh * ones(2,1),'Color','k');
+        
+        else
+        plot(ts, ExtremeSignalIDX*ArtHeight,':c');
+        plot(ts, dvArtifactIndex*ArtHeight,':g');
+        plot(ts, FlatSignalIDX*ArtHeight,':m');
+        plot(ts, EMGArtifactIndex*ArtHeight,':r');
+        plot(ts, Artifact_IDX*DCThresh/2,'y');
+        line([1,ts(end)],DCThresh * ones(2,1),'Color','k');
+        line([1,ts(end)],-DCThresh * ones(2,1),'Color','k');
+        end
+        legend('Signal','ExtremeArtifact','dvArifact','dropoutArtifact','EMGartifact','Artifacts','Threshold');
+    elseif strcmpi(options.algorithm,'full -EMG')
+        if reduceSample
+        plot(ts,ExtremeSignalIDX(1:10:end)*ArtHeight,':c');
+        plot(ts,dvArtifactIndex(1:10:end)*ArtHeight,':g');
+        plot(ts,FlatSignalIDX(1:10:end)*ArtHeight,':m');
+        plot(ts, Artifact_IDX(1:10:end)*DCThresh/2,'y');
+        line([1,ts(end)],DCThresh * ones(2,1),'Color','k');
+        line([1,ts(end)],-DCThresh * ones(2,1),'Color','k');
+        else
+        plot(ts,ExtremeSignalIDX*ArtHeight,':c');
+        plot(ts,dvArtifactIndex*ArtHeight,':g');
+        plot(ts,FlatSignalIDX*ArtHeight,':m');
+        plot(ts, Artifact_IDX*DCThresh/2,'y');
+        line([1,ts(end)],DCThresh * ones(2,1),'Color','k');
+        line([1,ts(end)],-DCThresh * ones(2,1),'Color','k');
+        
+        end
+        legend('Signal','ExtremeArtifact','dvArifact','dropoutArtifact','Artifacts','Threshold');
+    elseif strcmpi(options.algorithm,'FULL +Spectral')
+        if reduceSample
+        plot(ts,ExtremeSignalIDX(1:10:end)*ArtHeight,':c');
+        plot(ts,dvArtifactIndex(1:10:end)*ArtHeight,':g');
+        plot(ts,FlatSignalIDX(1:10:end)*ArtHeight,':m');
+        plot(ts, SpectralArtifactIndex(1:10:end)*ArtHeight,':r');
+        plot(ts, Artifact_IDX(1:10:end)*DCThresh/2,'y');
+        line([1,ts(end)],DCThresh * ones(2,1),'Color','k');
+        line([1,ts(end)],-DCThresh * ones(2,1),'Color','k');
+        else
+        plot(ts,ExtremeSignalIDX*ArtHeight,':c');
+        plot(ts,dvArtifactIndex*ArtHeight,':g');
+        plot(ts,FlatSignalIDX*ArtHeight,':m');
+        plot(ts, SpectralArtifactIndex*ArtHeight,':r');
+        plot(ts, Artifact_IDX*DCThresh/2,'y');
+        line([1,ts(end)],DCThresh * ones(2,1),'Color','k');
+        line([1,ts(end)],-DCThresh * ones(2,1),'Color','k');
+        
+        end
+        legend('Signal','ExtremeArtifact','dvArifact','dropoutArtifact','SpectralArtifact','Artifacts','Threshold');
+    elseif strcmpi(options.algorithm,'rms')
+        if reduceSample  
+            plot(ts, Artifact_IDX(1:10:end)*DCThresh/2,'y');
+            line([1,ts(end)],rms*options.RMSMultiplier * ones(2,1),'Color','k');
+            line([1,ts(end)],-rms*options.RMSMultiplier * ones(2,1),'Color','k');      
+        else
+        plot(ts, Artifact_IDX*DCThresh/2,'y');
+        line([1,ts(end)],rms*options.RMSMultiplier * ones(2,1),'Color','k');
+        line([1,ts(end)],-rms*options.RMSMultiplier * ones(2,1),'Color','k');
+        
+        end
+        legend('Signal','Artifacts','RMSthreshold');
+    else
+        if reduceSample
+        plot(ts, Artifact_IDX(1:10:end)*DCThresh/2,'y');
+        line([1,ts(end)],options.DCvalue * ones(2,1),'Color','k');
+        line([1,ts(end)],-options.DCvalue * ones(2,1),'Color','k');
+        else
+        plot(ts, Artifact_IDX*DCThresh/2,'y');
+        line([1,ts(end)],options.DCvalue * ones(2,1),'Color','k');
+        line([1,ts(end)],-options.DCvalue * ones(2,1),'Color','k');
+        end
+        legend('Signal','Artifacts','DC value');
+    end
+
+    if ~isempty(options.logfile)
+        [logpath, trash1, trash2] = fileparts(options.logfile);
+    else
+        logpath = cd;
+    end    
+    disp(['Info: NSB_ArtifactDetection - Saving Artifact Plot...']);
+
+% Better naming
+[~,filename,~] = fileparts(options.plotTitle{1});
+filename = ['ArtifactFig_',filename,'_',options.plotTitle{2},'_',num2str(now)];
+
+%Debugging
+if options.saveplot
+hgsave(h_fig, fullfile(logpath,[filename,'.fig']), '-v7.3');
+end
+print(h_fig,'-dpdf', fullfile(logpath,[filename,'.pdf']) );
+close(h_fig);
+end
        
+%report on artifact detection
+percentArtifact = nnz(Artifact_IDX)/length(Artifact_IDX)*100;
+errorstr = ['Info: NSB_ArtifactDetection >> ',num2str(percentArtifact), '% of file marked as artifact'];
+if ~isempty(options.logfile)
+    NSBlog(options.logfile,errorstr);
+else
+    errordlg(errorstr,'NSB_ArtifactDetection');
+end
         
     else
         disp('Information: No Artifacts Detected')

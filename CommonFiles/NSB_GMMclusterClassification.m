@@ -91,6 +91,24 @@ try
     disp(LogStr);
     NSBlog(options.LogFile,LogStr);
 
+    % Waking alpha activity 8-13 Hz (with Theta)
+    if isnan(StateLookup{4,3})
+        if BetaIdx(1) == LowPwrIdx(1)
+            %If Beta/Theta/Delta ratio is the lowest total spectral power
+            if ~ismember(BetaIdx(1),[StateLookup{:,3}])
+                StateLookup{4,3} = BetaIdx(1);
+            else
+                LogStr = ['Warning: NSB_GMMclusterClassification >> GMM Cannot find AW/W'];
+                disp(LogStr);
+                NSBlog(options.LogFile,LogStr);
+            end
+        else
+            LogStr = ['Warning: NSB_GMMclusterClassification >> GMM Cannot find AW/W'];
+            disp(LogStr);
+            NSBlog(options.LogFile,LogStr);
+        end
+    end
+
     %N1 LAMF 4-7 Hz > 50% of the epoch + more power in slow Hz
     %     Delta 2+3 / Beta 6+7 (Ratio)
     if sum(meanSpectra(DeltaIdx(1),2:3),2) > sum(meanSpectra(DeltaIdx(1),5:6),2)
@@ -112,25 +130,6 @@ try
     end
     disp(LogStr);
     NSBlog(options.LogFile,LogStr);
-
-    % Waking alpha activity 8-13 Hz (with Theta)
-    if isnan(StateLookup{4,3})
-        if BetaIdx(1) == LowPwrIdx(1)
-            %If Beta/Theta/Delta ratio is the lowest total spectral power
-            if ~ismember(BetaIdx(1),[StateLookup{:,3}])
-                StateLookup{4,3} = BetaIdx(1);
-            else
-                LogStr = ['Warning: NSB_GMMclusterClassification >> GMM Cannot find AW/W'];
-                disp(LogStr);
-                NSBlog(options.LogFile,LogStr);
-            end
-        else
-            LogStr = ['Warning: NSB_GMMclusterClassification >> GMM Cannot find AW/W'];
-            disp(LogStr);
-            NSBlog(options.LogFile,LogStr);
-        end
-    end
-
 
     % Quiet Waking
     if isnan(StateLookup{3,3})
@@ -188,7 +187,7 @@ try
         %If Beta/Theta/Delta ratio is the lowest total spectral power
         if ~ismember(LowPwrIdx(1),[StateLookup{:,3}])
             StateLookup{4,3} = LowPwrIdx(1);
-            LogStr = ['Warning: NSB_GMMclusterClassification >> GMM found PS/R using min power rule'];
+            LogStr = ['Warning: NSB_GMMclusterClassification >> GMM found AW using min power rule'];
             disp(LogStr);
             NSBlog(options.LogFile,LogStr);
         end

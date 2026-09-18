@@ -170,6 +170,7 @@ for nFields = 1:length(thisFields)
                     [oemStruct.(thisFields{nFields}), status, msg2] = doMerge(action, oemStruct.(thisFields{nFields}), mergeStruct.(thisFields{nFields}));
                     if ~status
                         %Use deal to overwrite each element in the list
+                        % <<<<< Not handling status on iterations
                         [oemStruct.(thisFields{nFields})] = deal(mergeStruct.(thisFields{nFields}));
                         msg = [msg, msg2];
                     end
@@ -182,13 +183,13 @@ for nFields = 1:length(thisFields)
             end
         end
 
-        status = true;
     catch ME
         msg = ['ERROR: NSB_ParameterHandler:doMerge >> ',ME.message];
         if ~isempty(ME.stack)
             msg = [msg,' Function: ',ME.stack(1).name,' Line # ',num2str(ME.stack(1).line)];
         end
     end
+    status = true;
 end
 
 diffFields = [setdiff(thisFields, thatFields); setdiff(thatFields, thisFields)];
@@ -204,8 +205,12 @@ switch (lower(action))
     case 'mergeextanalysisparms'
         ProtectedFields = {'Name','Version','MatlabPost2014','LogFile',...
         'plot', 'SampleRate', 'IndexedOutput', 'algorithm', 'logfile', 'rm2Zero', ...
-        'minFlatSigLength','dvValMultiplier', 'MaxDT', 'MinArtifactDuration', 'CombineArtifactTimeThreshold', 'MuscleArtifactMultiplier',...
+        'minFlatSigLength','dvValMultiplier', 'MaxDT', 'MuscleArtifactMultiplier',...
         };
+        % ProtectedFields = {'Name','Version','MatlabPost2014','LogFile',...
+        % 'plot', 'SampleRate', 'IndexedOutput', 'algorithm', 'logfile', 'rm2Zero', ...
+        % 'minFlatSigLength','dvValMultiplier', 'MaxDT', 'MinArtifactDuration', 'CombineArtifactTimeThreshold', 'MuscleArtifactMultiplier',...
+        % };
 end
     status = ismember(fieldName,ProtectedFields);
 

@@ -114,6 +114,7 @@ EMGPower = [];
 ScoreChannel = [];
 RndGen = rng;
 rng(42,'twister');
+options.Scoring.saveplot = true;
 
 switch nargin
     case {1, 2, 3}
@@ -189,7 +190,6 @@ switch nargin
 end
 %generate the base plot title
 options.Scoring.plotTitle = {options.Scoring.plotTitle; ['EEG-Ch',num2str(EEG.ChNumber), ' ',EEG.Name]};
-options.Scoring.saveplot = false;
 
 %check scoring type validity
 ScoringType = options.Scoring.ScoringType;
@@ -803,6 +803,7 @@ switch upper(ScoringType)
         for n = 1:minnumComponents
             meanSpectra(n,:) = mean(rebinPSD(idx == n,:));
         end
+
         %ToDo: incorporate probabilities
         [StateLookup,status] = NSB_GMMclusterClassification(meanSpectra,options);
 
