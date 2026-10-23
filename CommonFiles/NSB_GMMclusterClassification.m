@@ -53,22 +53,22 @@ try
 
     %% Try the 1st two easiest states to identify.
     %N3 0.5-2Hz that are > 20% of the 30 sec epoch
+    LogStr = [];
     if sum(meanSpectra(DeltaIdx(1),2:3),2) > sum(meanSpectra(DeltaIdx(1),5:6),2) && all(meanSpectra(DeltaIdx(1),2) > meanSpectra(DeltaIdx(1),3:end))
         %if Delta power > Beta power AND 1-3 Hz has the most power
-        if ~ismember(DeltaIdx(1),[StateLookup{:,3}])
             StateLookup{1,3} = DeltaIdx(1);
-        else
-            LogStr = ['Warning: NSB_GMMclusterClassification >> GMM Cannot find N3/SWS2'];
-            disp(LogStr);
-            NSBlog(options.LogFile,LogStr);
-        end
+            LogStr = ['Info: NSB_GMMclusterClassification >> GMM found N3/SWS2 using rule 1a'];
+    elseif sum(meanSpectra(DeltaIdx(1),2:3),2) > sum(meanSpectra(DeltaIdx(1),5:6),2) && all(meanSpectra(DeltaIdx(1),3) > meanSpectra(DeltaIdx(1),[2,4:end]))
+        StateLookup{1,3} = DeltaIdx(1);
+        LogStr = ['Info: NSB_GMMclusterClassification >> GMM found N3/SWS2 using rule 1b'];
     else
         LogStr = ['Warning: NSB_GMMclusterClassification >> GMM Cannot find N3/SWS2'];
-        disp(LogStr);
-        NSBlog(options.LogFile,LogStr);
     end
+    disp(LogStr);
+    NSBlog(options.LogFile,LogStr);
 
     % Rem Sawtooth waves 2-6 Hz,LAMF w/o spindles or K-complexes
+    LogStr = [];
     if all(meanSpectra(ThetaIdx(1),4) > meanSpectra(ThetaIdx(1),[1:3,5:end]))
         % if the spectral peak is truely theta - Highest theta 4.5-6.5 AND higher than all other points.
         if ~ismember(ThetaIdx(1),[StateLookup{:,3}])
@@ -86,7 +86,18 @@ try
             LogStr = ['Warning: NSB_GMMclusterClassification >> GMM Cannot find PS/R'];
         end
     else
-        LogStr = ['Warning: NSB_GMMclusterClassification >> GMM Cannot find PS/R'];
+        %With new L1 norm of spectra, we add these additional rules
+        for curTheta = 1:length(ThetaIdx)
+            if sum(meanSpectra(ThetaIdx(curTheta),4:5)) > sum(meanSpectra(ThetaIdx(curTheta),2:3)) && ...
+                    sum(meanSpectra(ThetaIdx(curTheta),4:5)) > sum(meanSpectra(ThetaIdx(curTheta),6:end))
+                StateLookup{5,3} = ThetaIdx(curTheta);
+                LogStr = ['Info: NSB_GMMclusterClassification >> GMM found PS/R using rule 1c'];
+                break;
+            end
+        end
+        if isnan(StateLookup{5,3})
+            LogStr = ['Warning: NSB_GMMclusterClassification >> GMM Cannot find PS/R'];
+        end
     end
     disp(LogStr);
     NSBlog(options.LogFile,LogStr);
@@ -132,21 +143,28 @@ try
     NSBlog(options.LogFile,LogStr);
 
     % Quiet Waking
+    LogStr = [];
     if isnan(StateLookup{3,3})
         if DeltaIdx(end-1) == LowPwrIdx(2)
             if ~ismember(LowPwrIdx(2),[StateLookup{:,3}])
                 StateLookup{3,3} = LowPwrIdx(2);
+                LogStr = ['Info: NSB_GMMclusterClassification >> GMM found QW/N1 using rule 1a'];
             else
                 LogStr = ['Warning: NSB_GMMclusterClassification >> GMM Cannot find QW/N1'];
-                disp(LogStr);
-                NSBlog(options.LogFile,LogStr);
+            end
+        elseif DeltaIdx(3) == LowPwrIdx(3)
+            if ~ismember(DeltaIdx(3),[StateLookup{:,3}])
+                StateLookup{3,3} = DeltaIdx(3);
+                LogStr = ['Info: NSB_GMMclusterClassification >> GMM found QW/N1 using rule 1b'];
+            else
+                LogStr = ['Warning: NSB_GMMclusterClassification >> GMM Cannot find QW/N1'];
             end
         else
             LogStr = ['Warning: NSB_GMMclusterClassification >> GMM Cannot find QW/N1'];
-            disp(LogStr);
-            NSBlog(options.LogFile,LogStr);
         end
     end
+    disp(LogStr);
+    NSBlog(options.LogFile,LogStr);
 
     % now try 2ndary identifications
     [~, DeltaIdx] = sortrows(meanSpectra,[-3 -2],'MissingPlacement','last'); %sort in decending order by delta power

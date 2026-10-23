@@ -333,14 +333,40 @@ if nnz(validBins)/length(validBins)*100 < options.Scoring.FFTvalidData
 end
 
 %Generate Spectral norm (total power) << there are other ways to do this i.e. l_1 norm
-SpectralNorm = sum(P,2,'omitnan'); %get sum for each row (i.e. each time slice)
-%OR
-%SpectralNorm = norm(P);
-
-NormSpectralMatrix = bsxfun(@rdivide, P, SpectralNorm);
+%SpectralNorm = sum(P,2,'omitnan'); %get sum for each row (i.e. each time slice)
+%NormSpectralMatrix = bsxfun(@rdivide, P, SpectralNorm);
 %equivalant to
 %   [r,c] = size(P);
 %   NormSpectralMatrix = P./(repmat(SpectralNorm,1,c));
+
+%OR
+%SpectralNorm = norm(P);
+%OR
+	% Normalize Data
+	NormSpectralMatrix = normalize(P,2,"center","median","scale","mad"); %R2018a
+%OR
+% Performs prewhitening of the dataset X. Prewhitening concentrates the main
+% variance in the data in a relatively small number of dimensions, and 
+% removes all first-order structure from the data. In other words, after
+% the prewhitening, the covariance matrix of the data is the identity
+% matrix. The function returns the subtracted data mean in mu_X, and the
+% applied linear mapping in W.
+%
+% This file is part of the Matlab Toolbox for Dimensionality Reduction.
+% The toolbox can be obtained from http://homepage.tudelft.nl/19j49
+% You are free to use, change, or redistribute this code in any way you
+% want for non-commercial purposes. However, it is appreciated if you 
+% maintain the name of the original author.
+%
+% (C) Laurens van der Maaten, Delft University of Technology
+    % % Compute and apply the ZCA mapping
+    % mu_X = mean(X, 1);
+    % X = bsxfun(@minus, X, mu_X);
+    % mappedX = X / sqrtm(cov(X));
+    % if nargout > 1
+    %     W = X \ mappedX;
+    % end
+
 
 %Tramspose P (time in columns)
 NormSpectralMatrix = NormSpectralMatrix';
@@ -762,7 +788,7 @@ switch upper(ScoringType)
             if ~isempty(ChiCDF)
                 [minBIC,minnumComponents] = min(BIC);
                 disp(['Final GMM Cluster Size = ',num2str(minnumComponents)]);
-                if minnumComponents >= 5         % <<<< finds break point in BIC curve (Scree test) to choose the number of states when over 5 states
+                if minnumComponents > 5         % <<<< finds break point in BIC curve (Scree test) to choose the number of states when over 5 states
                     for j=2:TotalNumClusters
                         if length(BIC) >= 10
                             ypredict=detrend(BIC(2:10),'linear',[j-1]);
@@ -796,6 +822,12 @@ switch upper(ScoringType)
                 %return; %Scoring a dead channel has issues and throws errors
             end
         end
+
+% rebinPSD_0 = rebinPSD;
+% for n = size(rebinPSD_0,1):-1:1, if anynan(rebinPSD_0(n,:)), rebinPSD_0(n,:) = []; end; end
+% eucD = pdist(rebinPSD_0,'euclidean');
+% clustTreeEuc = linkage(eucD,'average');
+% idx = cluster(clustTreeEuc,'criterion','distance','maxclust',5);
 
         %Now identify clusters
         if ~isempty(rebinPSD) && ~isempty(idx)

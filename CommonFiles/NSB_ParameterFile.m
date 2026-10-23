@@ -76,6 +76,7 @@ function parms = NSB_ParameterFile()
 % June 24 2025 ver 3.30 Bug fixes, rewrite of "GenStatTable" to include AIS/TE measures
 % Aug 26 2026 ver 3.4 Artifact detection includes spectral artifact, GMM sleep scoring updated, bug fixes, additional parameters
 % Sep 12 2026 ver 3.41 Bug Fix for "by channel" artifact detection 
+% Oct 23 2026 ver 3.42 Updating NormSpectralMatrix in SleepScoring module.
 %
 % NSB Data Format
 %
@@ -121,7 +122,7 @@ parms.DataSpider.HIPAA.ShredPartial = true;
 
 %% PreclinicalFramework Parameters 
 parms.PreClinicalFramework.Name = 'Cerridwen EEG Framework';
-parms.PreClinicalFramework.Version = 'v.3.41';
+parms.PreClinicalFramework.Version = 'v.3.42';
 parms.PreClinicalFramework.MatlabVersion = version;
 parms.PreClinicalFramework.HomeDir = cd; %Where is this exe (or working dir) located
 if isdeployed
