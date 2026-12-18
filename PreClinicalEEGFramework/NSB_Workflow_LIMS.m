@@ -349,14 +349,14 @@ elseif islogical(handles.StudyDesign{curFile}.AnalysisChan)
     keepChannels = 1:DataStruct.nChannels;
 end
 
-%% Remove unwanted Channels
+%% Remove unwanted Channels From both Data File and LIMS.StudyDesign
 % this is to limit the amout of memory needed.
 if isstruct(LIMS.StudyDesign{curFile}.AnalysisChan)
     % remove unused data Channels
     keepChannels = sort([keepChannels, keepEMGChannels, keepDoseChannels]);
     removeChannels = setdiff(1:length(DataStruct.Channel), keepChannels);   
-    DataStruct.Channel(removeChannels) = [];
-    DataStruct.nChannels = length(keepChannels);
+    DataStruct.Channel(removeChannels).Data = []; %%<< Remove data instead
+    %DataStruct.nChannels = length(keepChannels);
     
     % now that you have deleted data channels, update EMG channel and Dose Channel IDX
     if ~isempty(keepEMGChannels) && isnumeric(LIMS.EMGChan)
@@ -434,6 +434,13 @@ end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 for curChannel = 1:length(DataStruct.Channel)
     status = updateProgress(LIMS);
+    % If there is no data in the channel (removed above) skip it << this may break .edf file exporter
+    if isempty(DataStruct.Channel(curChannel).Data)
+        msg = ['Warning: NSB_Workflow_LIMS >> Skipping Channel: ',num2str(curChannel),' - No data or StudyDesign ignores channel'];
+        NSBlog(LIMS.logfile,msg);
+        continue;
+    end
+
         % determine whether there is a Per File - Parameter File
         % This is currently dirty.
         % The excell could have no entries, just the channel or both
@@ -500,7 +507,7 @@ for curChannel = 1:length(DataStruct.Channel)
                 LIMS.usingUniqueParmsFiles = false;
             end
         else
-            msg = ['Warning: NSB_Workflow_LIMS >> StudyDesign is neither a logical or struct. Skipping analysis row'];
+            msg = ['Warning: NSB_Workflow_LIMS >> StudyDesign is neither a logical or struct. Skipping analysis channel'];
             NSBlog(LIMS.logfile,msg);
             continue;
         end
