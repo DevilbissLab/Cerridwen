@@ -188,8 +188,6 @@ switch nargin
         errordlg(errorstr,'NSB_SleepScoring');
         return;
 end
-%generate the base plot title
-options.Scoring.plotTitle = {options.Scoring.plotTitle; ['EEG-Ch',num2str(EEG.ChNumber), ' ',EEG.Name]};
 
 %check scoring type validity
 ScoringType = options.Scoring.ScoringType;
@@ -202,6 +200,8 @@ if isempty(EMG) && any(strcmp(upper(ScoringType),'DECISIONTREE'));
     end
     return;
 end
+
+%check scoring offest validity
 if options.Scoring.WinOffset > options.Scoring.FFTEpoch
     errorstr = ['Warning: NSBbt_ScoreEngine >> options.Scoring.WinOffset cannot exceed options.Scoring.FFTEpoch. Setting options.Scoring.WinOffset = 0'];
     if ~isempty(options.LogFile)
@@ -212,24 +212,48 @@ if options.Scoring.WinOffset > options.Scoring.FFTEpoch
     end
     options.Scoring.WinOffset = 0;
 end
+
+%make sure that min state length is at least double so you can examine transitions
+if options.rules.minStateLength <= options.Scoring.StageEpoch
+    options.rules.minStateLength = options.Scoring.StageEpoch*2;
+end
+
 %If rules are not applied, assign scoring interval to Stage epoch (removed in v1.5
 % if ~options.rules.ApplyArchitectureRules
 %     options.Scoring.StageEpoch = options.rules.minStateLength;
 % end
-if options.rules.minStateLength <= options.Scoring.StageEpoch
-    %make sure that min state length is at least double so you can examine
-    %transitions
-    options.rules.minStateLength = options.Scoring.StageEpoch*2;
-end
 
-%check if EEG already run (this only works if FFTEpoch == SpectralAnalysis.FinalTimeResolution, which is rare)
+%% --------------------------------------------------------------------------------------------------------------------
+%generate the base plot title
+options.Scoring.plotTitle = {options.Scoring.plotTitle; ['EEG-Ch',num2str(EEG.ChNumber), ' ',EEG.Name]};
+
+% Generate Spectrogram of EEG Data
+
 if isfield(EEG,'Spectrum') && options.Scoring.FFTEpoch == options.SpectralAnalysis.FinalTimeResolution  %<<< Broken FFTEpoch in min? FinalTime in sec?
+    %check if EEG already run (this only works if FFTEpoch == SpectralAnalysis.FinalTimeResolution, which is rare)
     P = EEG.Spectrum;
     T = EEG.Spectrum_ts;
     F = EEG.Spectrum_freqs;
     validBins = EEG.Spectrum_validBins;
 else
-    %run spectrogram
+    %create artifact IDX vector
+    if islogical(EEG.Artifacts) || isempty(EEG.Artifacts)
+        Artifact_IDX = EEG.Artifacts;
+    elseif isfield(EEG.Artifacts,'intStarts')
+        %Convert Intervals 2 Logical
+        Artifact_IDX = NSB_interval2IDX(EEG.Artifacts,length(EEG.Data),EEG.Hz);
+    end
+
+    % remove artifact from signal
+    EEG.Data(Artifact_IDX) = NaN;
+
+    %SSM_Spectrogram can take NaN's as unwanted data and has other nice properties
+    %NOTE: P is transposed (Rows = time)
+    [F,T,P,validBins] = SSM_Spectrogram(EEG.Data,...
+        options.Scoring.FFTEpoch*EEG.Hz,...
+        options.Scoring.WinOffset*EEG.Hz,...
+        EEG.Hz,...
+        options.Scoring.HzDiv);
 
     %broke for now
     %     options.SpectralAnalysis.SPTmethod = 'FFT';
@@ -242,34 +266,42 @@ else
     %         [P,CI,T,F,validBins,status] = NSB_SpectralAnalysis(EEG.Data, options.Scoring.FFTEpoch,...
     %             options.Scoring.HzDiv, EEG.Hz, options.SpectralAnalysis);
 
-    %SSM_Spectrogram can take NaN's as unwanted data and has other nice properties
-    %NOTE: P is transposed
-    %create artifact IDX vector
-    if islogical(EEG.Artifacts) || isempty(EEG.Artifacts)
-        Artifact_IDX = EEG.Artifacts;
-    elseif isfield(EEG.Artifacts,'intStarts')
-        %Convert Intervals 2 Logical
-        Artifact_IDX = NSB_interval2IDX(EEG.Artifacts,length(EEG.Data),EEG.Hz);
-    end
-
-    % remove artifact from signal
-    EEG.Data(Artifact_IDX) = NaN;
-
-    [F,T,P,validBins] = SSM_Spectrogram(EEG.Data,...
-        options.Scoring.FFTEpoch*EEG.Hz,...
-        options.Scoring.WinOffset*EEG.Hz,...
-        EEG.Hz,...
-        options.Scoring.HzDiv);
-
 end
 options.Scoreindex.freqs = F;
 options.Scoreindex.ts = T;
 options.File.SampleHz = EEG.Hz;
 
+% Check for high artifact datasets
+if nnz(validBins)/length(validBins)*100 < options.Scoring.FFTvalidData
+    errorstr = ['WARNING>> NSB_SleepScoring: Only ',num2str(nnz(validBins)/length(validBins)*100),' percent of data is valid'];
+    if ~isempty(options.LogFile)
+        NSBlog(options.LogFile,errorstr);
+    else
+        errordlg(errorstr,'NSB_SpectralAnalysis');
+    end
+end
+
+% Normalize Spectrogram of EEG Data
+%[NormSpectralMatrix,F] = NSB_SpectralTools(P,F,"OpDim",2,"TrimSpectra",true,"NormMethod","default","Transpose",true);
+
+% Normalize Spectrogram of EEG Data
+% Use compression algorithm to rescale to [0 1] robust to outliers
+% 1st remove the 99.999% outliers in the 1st 4 Hz, then rescale
+[NormSpectralMatrix] = NSB_SpectralTools(P,F,"OpDim",1,"NormMethod","compressor","NormMethodOpt",99.99,"TrimHzCutoff",4);
+%[NormSpectralMatrix,F] = NSB_SpectralTools(NormSpectralMatrix,F,"OpDim",2,"TrimSpectra",true,"NormMethod","zscore","NormMethodOpt","std","Transpose",true);
+[NormSpectralMatrix,F] = NSB_SpectralTools(NormSpectralMatrix,F,"OpDim",2,"TrimSpectra",true,"NormMethod","default","Transpose",true);
+%[NormSpectralMatrix,F] = NSB_SpectralTools(NormSpectralMatrix,F,"OpDim",2,"TrimSpectra",true,"Transpose",true);
+
+%old code
+%NormSpectralMatrix = normalize(P,2,"center","median","scale","mad"); %R2018a
+%Tramspose P (time in columns)
+%NormSpectralMatrix = NormSpectralMatrix';
+
+
+% Get smoothed signal envelope for Sleep Scoring
 %prep for filtering
 numSamplesInFilterWin = ceil(options.Scoring.StageEpoch / options.Scoring.FFTEpoch);
 
-%Get smoothed signal envelope
 % sigEnv is of length P
 sigEnv = median(buffer(abs(EEG.Data),options.Scoring.FFTEpoch*EEG.Hz),1,'omitnan');
 sigEnv(isnan(sigEnv)) = 0;
@@ -277,9 +309,10 @@ b = ones(1,numSamplesInFilterWin)./numSamplesInFilterWin;
 a = 1;
 sigEnv = filtfilt(b,a,sigEnv);
 
-%plot EEG before we clear the data
+
+% % % % % Plot EEG before we clear the EEG data structure
+% ---------------------------------------------------------------------------------
 if options.Scoring.plot
-    %Create Spectrogram
     h_fig = figure;
     ax(1) = subplot(2,1,1);
     ph_sig = plot(ax(1),EEG.Data);
@@ -319,58 +352,8 @@ if options.Scoring.plot
     end
 end
 
-%% clear EEG Data
+% clear EEG Data
 clear EEG;
-
-%% Check for over artifacted data
-if nnz(validBins)/length(validBins)*100 < options.Scoring.FFTvalidData
-    errorstr = ['WARNING>> NSB_SleepScoring: Only ',num2str(nnz(validBins)/length(validBins)*100),' percent of data is valid'];
-    if ~isempty(options.LogFile)
-        NSBlog(options.LogFile,errorstr);
-    else
-        errordlg(errorstr,'NSB_SpectralAnalysis');
-    end
-end
-
-%Generate Spectral norm (total power) << there are other ways to do this i.e. l_1 norm
-%SpectralNorm = sum(P,2,'omitnan'); %get sum for each row (i.e. each time slice)
-%NormSpectralMatrix = bsxfun(@rdivide, P, SpectralNorm);
-%equivalant to
-%   [r,c] = size(P);
-%   NormSpectralMatrix = P./(repmat(SpectralNorm,1,c));
-
-%OR
-%SpectralNorm = norm(P);
-%OR
-	% Normalize Data
-	NormSpectralMatrix = normalize(P,2,"center","median","scale","mad"); %R2018a
-%OR
-% Performs prewhitening of the dataset X. Prewhitening concentrates the main
-% variance in the data in a relatively small number of dimensions, and 
-% removes all first-order structure from the data. In other words, after
-% the prewhitening, the covariance matrix of the data is the identity
-% matrix. The function returns the subtracted data mean in mu_X, and the
-% applied linear mapping in W.
-%
-% This file is part of the Matlab Toolbox for Dimensionality Reduction.
-% The toolbox can be obtained from http://homepage.tudelft.nl/19j49
-% You are free to use, change, or redistribute this code in any way you
-% want for non-commercial purposes. However, it is appreciated if you 
-% maintain the name of the original author.
-%
-% (C) Laurens van der Maaten, Delft University of Technology
-    % % Compute and apply the ZCA mapping
-    % mu_X = mean(X, 1);
-    % X = bsxfun(@minus, X, mu_X);
-    % mappedX = X / sqrtm(cov(X));
-    % if nargout > 1
-    %     W = X \ mappedX;
-    % end
-
-
-%Tramspose P (time in columns)
-NormSpectralMatrix = NormSpectralMatrix';
-
 
 %% Run Sleep Scoring
 switch upper(ScoringType)
@@ -379,7 +362,8 @@ switch upper(ScoringType)
         %% Delta Scoring of EEG Data (Requires EEG)
         %Build Spectrograms for EEG and EMG signals without artifact
         % [S,F,T,P] = spectrogram(EEG,options.Scoring.FFTEpoch*options.File.SampleHz,0,2*options.File.SampleHz,options.File.SampleHz); %5 sec win/0 sec overlap/0.5 Hz increments/1000Hz SampleRate can send NaN
-        DeltaPower = sum(NormSpectralMatrix(2:9,:)); %Delta NormSpectralMatrixower 0.5 - 4 << this is hard coded
+        %DeltaPower = sum(NormSpectralMatrix(2:9,:)); %Delta NormSpectralMatrixower 0.5 - 4 << this is hard coded
+        DeltaPower = sum(NormSpectralMatrix(1:8,:)); %Delta NormSpectralMatrixower 0.5 - 4 << this is hard coded
 
         %zero out or use average to replace NaN's for filtering
         %Create Indexes of thresholded power
@@ -429,8 +413,10 @@ switch upper(ScoringType)
 
         %Build Spectrograms for EEG and EMG signals without artifact
         %         [S,F,T,P] = spectrogram(EEG,options.Scoring.FFTEpoch*options.File.SampleHz,0,2*options.File.SampleHz,options.File.SampleHz); %5 sec win/0 sec overlap/0.5 Hz increments/500Hz SampleRate can send NaN
-        DeltaPower = sum(NormSpectralMatrix(2:9,:)); %Delta Power 0.5 - 4
-        ThetaPower = sum(NormSpectralMatrix(10:27,:)); %Theta Power 4.5-13
+        %DeltaPower = sum(NormSpectralMatrix(2:9,:)); %Delta Power 0.5 - 4
+        %ThetaPower = sum(NormSpectralMatrix(10:27,:)); %Theta Power 4.5-13
+        DeltaPower = sum(NormSpectralMatrix(1:8,:)); %Delta Power 0.5 - 4
+        ThetaPower = sum(NormSpectralMatrix(9:26,:)); %Theta Power 4.5-13
 
         %Spectrum of EMG
         [F,T,P,~] = SSM_Spectrogram(EMG.Data,...
@@ -665,13 +651,13 @@ switch upper(ScoringType)
         %% logarithmically bin spectrum and use as input for GMM clustering
         % To Try = add artifact vector
 
-        %clean up PSD
-        NormSpectralMatrix(1,:) = []; %Remove DC component
-        F(1) = [];
-
-        %truncate to 50 Hz
-        NormSpectralMatrix = NormSpectralMatrix(1:find(F <= 50,1, 'last'),:);
-        F = F(1:find(F <= 50,1, 'last'));
+        % %clean up PSD
+        % NormSpectralMatrix(1,:) = []; %Remove DC component
+        % F(1) = [];
+        % 
+        % %truncate to 50 Hz
+        % NormSpectralMatrix = NormSpectralMatrix(1:find(F <= 50,1, 'last'),:);
+        % F = F(1:find(F <= 50,1, 'last'));
 
         %Do some temporal smoothing
         % Method 1 (3x faster unvalidated)
@@ -682,14 +668,18 @@ switch upper(ScoringType)
         % end
         %Method 2
         disp('... Temporal Smoothing LogSpectra');
-        if rem(numSamplesInFilterWin,2)==0
-            numSamplesInFilterWin=numSamplesInFilterWin-1;
-        end
-        Startbin = ceil(numSamplesInFilterWin/2);
-        for curHz=1:size(NormSpectralMatrix,1)
-            ConvMat = convmtx(NormSpectralMatrix(curHz,:),numSamplesInFilterWin);
-            smP(curHz,:) = mean(ConvMat(:, Startbin:end-Startbin+1));
-        end
+        % Operate on Dim == 1 (for each HzBin smooth over time)
+        smP = NSB_SpectralTools(NormSpectralMatrix,[],"OpDim",1,"SmoothingWindow",numSamplesInFilterWin,"SmoothingMethod","nanmedian");
+
+        % if rem(numSamplesInFilterWin,2)==0
+        %     numSamplesInFilterWin=numSamplesInFilterWin-1;
+        % end
+        % Startbin = ceil(numSamplesInFilterWin/2);
+        % for curHz=1:size(NormSpectralMatrix,1) % Hz x Time
+        %     ConvMat = convmtx(NormSpectralMatrix(curHz,:),numSamplesInFilterWin);
+        %     smP(curHz,:) = mean(ConvMat(:, Startbin:end-Startbin+1));
+        %     %smP(curHz,:) = median(ConvMat(:, Startbin:end-Startbin+1)); %median filter
+        % end
 
         % generate logarithmic binning
         X = floor(logspace(0,log10(50),10)) +1;
@@ -715,7 +705,7 @@ switch upper(ScoringType)
 
         %do GMM clustering
         disp('... Running GMM Clustering');
-        fitOpts = statset('Display','final');
+        fitOpts = statset('Display','final','UseParallel',true);
 
         % get optimal number of clusters with all the data ???
         %sequentially fit data with increasing numbers of clusters.
@@ -761,6 +751,8 @@ switch upper(ScoringType)
                     disp(['... Running GMM Cluster Size: ',num2str(n)]);
                     try
                         obj{n} = gmdistribution.fit(rebinPSD(validBins,:), n, 'Start', 'randSample', 'Replicates', 5);
+                        % 'RegularizationValue',0.01
+                        %
                         BIC(n) = obj{n}.BIC;
                         if n == 2
                             %do deviance test to see if 1st 2 clusters are truely diferent
@@ -810,6 +802,7 @@ switch upper(ScoringType)
             disp(['Final Number of Clusters (via BIC) = ',num2str(minnumComponents)]);
             try
                 [idx,nlogl,NormSpectralMatrix] = cluster(obj{minnumComponents},rebinPSD); %n=1 obj unrecognized
+                %[idx,C] = kmedoids(rebinPSD,minnumComponents,'Distance','mahalanobis', 'Replicates',5,'Options',fitOpts);
             catch ME
                 errorstr = ['Error: NSB_SleepScoring >> GMM cannot generate even 1 Cluster - Failed ',ME.message];
                 if ~isempty(options.LogFile)
@@ -838,7 +831,12 @@ switch upper(ScoringType)
 
         %ToDo: incorporate probabilities
         [StateLookup,status] = NSB_GMMclusterClassification(meanSpectra,options);
-
+        if nnz(~isnan([StateLookup{:,3}])) ~= nnz(~isnan(unique([StateLookup{:,3}])))
+            errorstr = ['ERROR: NSB_SleepScoring >> Duplicate sleep states found.'];
+            disp(errorstr);
+            NSBlog(options.LogFile,errorstr);
+        end
+        
             % plot if requested
             if options.Scoring.plot
                 n=1;
